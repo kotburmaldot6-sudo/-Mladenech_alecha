@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.ExperimentalFoundationApi
 import kotlinx.coroutines.delay
 import java.time.LocalDate
 import java.time.LocalTime
@@ -282,7 +283,7 @@ private fun AppleLauncher() {
                             TextButton(onClick = {
                                 val pages = homePages.map { it.toMutableList() }.toMutableList()
                                 pages.forEach { it.remove(managed.packageName) }
-                                val cleaned = pages.filter { it.isNotEmpty() }.ifEmpty { listOf(emptyList()) }
+                                val cleaned = pages.filter { it.isNotEmpty() }.ifEmpty { listOf(mutableListOf<String>()) }
                                 homePages = cleaned
                                 saveHomePages(preferences, cleaned)
                                 currentPage = currentPage.coerceAtMost(cleaned.lastIndex)
@@ -913,6 +914,7 @@ private fun SearchBar(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AppTile(
     app: LauncherApp,
