@@ -11,6 +11,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -27,6 +28,8 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -108,6 +111,10 @@ private fun AppleLauncher() {
     var showLabels by remember { mutableStateOf(preferences.getBoolean("show_labels", true)) }
     var gridColumns by remember { mutableIntStateOf(preferences.getInt("grid_columns", 4).coerceIn(3, 5)) }
     var currentTime by remember { mutableStateOf(LocalTime.now()) }
+    var homePages by remember { mutableStateOf(loadHomePages(preferences)) }
+    var currentPage by rememberSaveable { mutableIntStateOf(0) }
+    var selectedHomeApp by remember { mutableStateOf<LauncherApp?>(null) }
+
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -123,9 +130,40 @@ private fun AppleLauncher() {
     }
 
     val dockApps = remember(apps) { chooseDockApps(apps) }
-    val homeApps = remember(apps, dockApps, gridColumns) {
-        val dockPackages = dockApps.map { it.packageName }.toSet()
-        apps.filterNot { it.packageName in dockPackages }.take(gridColumns * 3)
+    LaunchedEffect(apps, gridColumns) {
+        if (apps.isNotEmpty()) {
+            val dockPackages = dockApps.map { it.packageName }.toSet()
+            val available = apps.filterNot { it.packageName in dockPackages }
+            val validPackages = available.map { it.packageName }.toSet()
+            val cleaned = homePages.map { page -> page.filter { it in validPackages } }.filter { it.isNotEmpty() }
+            val initialized = if (cleaned.isEmpty()) available.map { it.packageName }.chunked(gridColumns * 3)
+                .ifEmpty { listOf(emptyList()) } else cleaned
+            if (initialized != homePages) {
+                homePages = initialized
+                saveHomePages(preferences, initialized)
+            }
+            if (currentPage >= initialized.size) currentPage = (initialized.size - 1).coerceAtLeast(0)
+        }
+    }
+    val homeApps = remember(apps, homePages, currentPage) {
+        val packages = homePages.getOrNull(currentPage).orEmpty().toSet()
+        apps.filter { it.packageName in packages }
+    }
+    val addToHome: (LauncherApp) -> Unit = { app ->
+        val pages = homePages.map { it.toMutableList() }.toMutableList().ifEmpty { mutableListOf(mutableListOf()) }
+        val alreadyAdded = pages.any { app.packageName in it }
+        if (!alreadyAdded) {
+            val capacity = gridColumns * 3
+            val target = pages.indexOfFirst { it.size < capacity }.let { index ->
+                if (index < 0) pages.size.also { pages.add(mutableListOf()) } else index
+            }
+            pages[target].add(app.packageName)
+            homePages = pages.map { it.toList() }
+            saveHomePages(preferences, homePages)
+        }
+        screen = "home"
+        currentPage = homePages.indexOfFirst { app.packageName in it }.coerceAtLeast(0)
+        android.widget.Toast.makeText(context, if (alreadyAdded) "Уже на главном экране" else "Добавлено на главный экран", android.widget.Toast.LENGTH_SHORT).show()
     }
     val filteredApps = remember(apps, searchText) {
         if (searchText.isBlank()) apps
@@ -174,7 +212,8 @@ private fun AppleLauncher() {
                         onQueryChange = { searchText = it },
                         columns = gridColumns,
                         showLabels = showLabels,
-                        onLaunch = { launchApp(context, it) }
+                        onLaunch = { launchApp(context, it) },
+                        onAddToHome = addToHome
                     )
                     "search" -> SearchScreen(
                         apps = filteredApps,
@@ -184,7 +223,8 @@ private fun AppleLauncher() {
                         columns = gridColumns,
                         showLabels = showLabels,
                         onLaunch = { launchApp(context, it) },
-                        onClear = { searchText = "" }
+                        onClear = { searchText = "" },
+                        onAddToHome = addToHome
                     )
                     "settings" -> SettingsScreen(
                         showLabels = showLabels,
@@ -208,9 +248,64 @@ private fun AppleLauncher() {
                         onLaunch = { launchApp(context, it) },
                         onOpenApps = { screen = "apps"; searchText = "" },
                         onOpenSearch = { screen = "search"; searchText = "" },
-                        onOpenSettings = { screen = "settings" }
+                        onOpenSettings = { screen = "settings" },
+                        pageIndex = currentPage,
+                        pageCount = homePages.size.coerceAtLeast(1),
+                        onPageChange = { currentPage = it.coerceIn(0, homePages.lastIndex.coerceAtLeast(0)) },
+                        onManageApp = { selectedHomeApp = it },
+                        onAddPage = {
+                            homePages = homePages + listOf(emptyList())
+                            saveHomePages(preferences, homePages)
+                            currentPage = homePages.lastIndex
+                        }
                     )
                 }
+            }
+
+            if (selectedHomeApp != null) {
+                val managed = selectedHomeApp!!
+                AlertDialog(
+                    onDismissRequest = { selectedHomeApp = null },
+                    title = { Text(managed.label) },
+                    text = { Text("Управление значком на главном экране") },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            runCatching {
+                                context.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    android.net.Uri.parse("package:${managed.packageName}")))
+                            }
+                            selectedHomeApp = null
+                        }) { Text("Сведения") }
+                    },
+                    dismissButton = {
+                        Row {
+                            TextButton(onClick = {
+                                val pages = homePages.map { it.toMutableList() }.toMutableList()
+                                pages.forEach { it.remove(managed.packageName) }
+                                val cleaned = pages.filter { it.isNotEmpty() }.ifEmpty { listOf(emptyList()) }
+                                homePages = cleaned
+                                saveHomePages(preferences, cleaned)
+                                currentPage = currentPage.coerceAtMost(cleaned.lastIndex)
+                                selectedHomeApp = null
+                            }) { Text("Убрать") }
+                            TextButton(onClick = {
+                                val pages = homePages.map { it.toMutableList() }.toMutableList()
+                                val from = pages.indexOfFirst { managed.packageName in it }
+                                if (from >= 0) {
+                                    pages[from].remove(managed.packageName)
+                                    val to = if (from + 1 < pages.size) from + 1 else {
+                                        pages.add(mutableListOf()); pages.lastIndex
+                                    }
+                                    pages[to].add(managed.packageName)
+                                    homePages = pages.map { it.toList() }
+                                    saveHomePages(preferences, homePages)
+                                    currentPage = to
+                                }
+                                selectedHomeApp = null
+                            }) { Text("Следующая страница") }
+                        }
+                    }
+                )
             }
 
             LauncherNavigationBar(
@@ -267,6 +362,16 @@ private fun chooseDockApps(apps: List<LauncherApp>): List<LauncherApp> {
     return chosen.take(4)
 }
 
+private fun loadHomePages(preferences: android.content.SharedPreferences): List<List<String>> {
+    val stored = preferences.getString("home_pages", "").orEmpty()
+    if (stored.isBlank()) return emptyList()
+    return stored.split(";").map { page -> page.split(",").filter { it.isNotBlank() } }
+}
+
+private fun saveHomePages(preferences: android.content.SharedPreferences, pages: List<List<String>>) {
+    preferences.edit().putString("home_pages", pages.joinToString(";") { it.joinToString(",") }).apply()
+}
+
 private fun launchApp(context: android.content.Context, app: LauncherApp) {
     runCatching {
         context.packageManager.getLaunchIntentForPackage(app.packageName)?.let { intent ->
@@ -287,7 +392,12 @@ private fun HomeScreen(
     onLaunch: (LauncherApp) -> Unit,
     onOpenApps: () -> Unit,
     onOpenSearch: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    pageIndex: Int,
+    pageCount: Int,
+    onPageChange: (Int) -> Unit,
+    onManageApp: (LauncherApp) -> Unit,
+    onAddPage: () -> Unit
 ) {
     val today = LocalDate.now()
     val weekday = today.dayOfWeek.getDisplayName(DateTextStyle.FULL, Locale("ru"))
@@ -416,7 +526,8 @@ private fun HomeScreen(
                                 app = app,
                                 iconSize = 57.dp,
                                 showLabel = showLabels,
-                                onClick = { onLaunch(app) }
+                                onClick = { onLaunch(app) },
+                                onLongClick = { onManageApp(app) }
                             )
                         }
                     }
@@ -425,6 +536,25 @@ private fun HomeScreen(
                     }
                 }
             }
+        }
+
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TextButton(onClick = { onPageChange((pageIndex - 1).coerceAtLeast(0)) }, enabled = pageIndex > 0) {
+                Text("‹")
+            }
+            Text(
+                "${pageIndex + 1} / $pageCount",
+                color = MutedWhite,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(horizontal = 10.dp)
+            )
+            TextButton(onClick = {
+                if (pageIndex + 1 < pageCount) onPageChange(pageIndex + 1) else onAddPage()
+            }) { Text(if (pageIndex + 1 < pageCount) "›" else "+") }
         }
 
         if (dockApps.isNotEmpty()) {
@@ -462,7 +592,8 @@ private fun AppsScreen(
     onQueryChange: (String) -> Unit,
     columns: Int,
     showLabels: Boolean,
-    onLaunch: (LauncherApp) -> Unit
+    onLaunch: (LauncherApp) -> Unit,
+    onAddToHome: (LauncherApp) -> Unit
 ) {
     Column(
         Modifier
@@ -508,7 +639,8 @@ private fun AppsScreen(
                         app = app,
                         iconSize = 57.dp,
                         showLabel = showLabels,
-                        onClick = { onLaunch(app) }
+                        onClick = { onLaunch(app) },
+                        onLongClick = { onAddToHome(app) }
                     )
                 }
             }
@@ -525,7 +657,8 @@ private fun SearchScreen(
     columns: Int,
     showLabels: Boolean,
     onLaunch: (LauncherApp) -> Unit,
-    onClear: () -> Unit
+    onClear: () -> Unit,
+    onAddToHome: (LauncherApp) -> Unit
 ) {
     Column(
         Modifier
@@ -573,7 +706,8 @@ private fun SearchScreen(
                         app = app,
                         iconSize = 57.dp,
                         showLabel = showLabels,
-                        onClick = { onLaunch(app) }
+                        onClick = { onLaunch(app) },
+                        onLongClick = { onAddToHome(app) }
                     )
                 }
             }
@@ -784,7 +918,8 @@ private fun AppTile(
     app: LauncherApp,
     iconSize: Dp,
     showLabel: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null
 ) {
     val iconBitmap = remember(app.packageName) {
         val bitmap = Bitmap.createBitmap(144, 144, Bitmap.Config.ARGB_8888)
@@ -799,7 +934,7 @@ private fun AppTile(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(17.dp))
-            .clickable(onClick = onClick)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(vertical = 3.dp, horizontal = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
