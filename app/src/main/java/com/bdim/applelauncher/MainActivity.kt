@@ -8,7 +8,6 @@ import android.graphics.drawable.Drawable
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.BasicMarquee
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -44,7 +43,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -124,7 +122,7 @@ private fun AppleLauncher() {
     }
 
     val dockApps = remember(apps) { chooseDockApps(apps) }
-    val homeApps = remember(apps, dockApps) {
+    val homeApps = remember(apps, dockApps, gridColumns) {
         val dockPackages = dockApps.map { it.packageName }.toSet()
         apps.filterNot { it.packageName in dockPackages }.take(gridColumns * 3)
     }
