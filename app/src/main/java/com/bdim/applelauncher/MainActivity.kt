@@ -64,10 +64,10 @@ import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle as DateTextStyle
 import java.util.Locale
 
-private val Ink = Color(0xFF101A2D)
-private val GlassWhite = Color.White.copy(alpha = 0.12f)
-private val GlassBorder = Color.White.copy(alpha = 0.19f)
-private val MutedWhite = Color.White.copy(alpha = 0.68f)
+private val Ink = Color(0xFF08090D)
+private val GlassWhite = Color.White.copy(alpha = 0.075f)
+private val GlassBorder = Color.White.copy(alpha = 0.13f)
+private val MutedWhite = Color.White.copy(alpha = 0.64f)
 
 private data class LauncherApp(
     val label: String,
@@ -86,8 +86,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(
                 background = Ink,
-                surface = Color(0xFF1C2940),
-                primary = Color(0xFFB8D7FF),
+                surface = Color(0xFF17171F),
+                primary = Color(0xFFC5B8FF),
                 onPrimary = Ink,
                 onBackground = Color.White,
                 onSurface = Color.White
@@ -111,18 +111,10 @@ private fun AppleLauncher() {
     var searchText by rememberSaveable { mutableStateOf("") }
     var showLabels by remember { mutableStateOf(preferences.getBoolean("show_labels", true)) }
     var gridColumns by remember { mutableIntStateOf(preferences.getInt("grid_columns", 4).coerceIn(3, 5)) }
-    var currentTime by remember { mutableStateOf(LocalTime.now()) }
     var homePages by remember { mutableStateOf(loadHomePages(preferences)) }
     var currentPage by rememberSaveable { mutableIntStateOf(0) }
     var selectedHomeApp by remember { mutableStateOf<LauncherApp?>(null) }
 
-
-    LaunchedEffect(Unit) {
-        while (true) {
-            currentTime = LocalTime.now()
-            delay(1000)
-        }
-    }
 
     LaunchedEffect(Unit) {
         isLoading = true
@@ -179,7 +171,7 @@ private fun AppleLauncher() {
             .fillMaxSize()
             .background(
                 Brush.linearGradient(
-                    colors = listOf(Color(0xFF0B1426), Color(0xFF1B3152), Color(0xFF111C31))
+                    colors = listOf(Color(0xFF08090D), Color(0xFF111018), Color(0xFF090A10))
                 )
             )
     ) {
@@ -188,7 +180,7 @@ private fun AppleLauncher() {
                 .offset(x = (-110).dp, y = 110.dp)
                 .size(300.dp)
                 .background(
-                    Brush.radialGradient(listOf(Color(0x554E9BFF), Color.Transparent)),
+                    Brush.radialGradient(listOf(Color(0x223F3A69), Color.Transparent)),
                     CircleShape
                 )
         )
@@ -198,7 +190,7 @@ private fun AppleLauncher() {
                 .offset(x = 120.dp, y = (-100).dp)
                 .size(340.dp)
                 .background(
-                    Brush.radialGradient(listOf(Color(0x444A6DCC), Color.Transparent)),
+                    Brush.radialGradient(listOf(Color(0x222C3654), Color.Transparent)),
                     CircleShape
                 )
         )
@@ -242,7 +234,6 @@ private fun AppleLauncher() {
                     else -> HomeScreen(
                         apps = homeApps,
                         dockApps = dockApps,
-                        time = currentTime,
                         columns = gridColumns,
                         showLabels = showLabels,
                         isLoading = isLoading,
@@ -386,7 +377,6 @@ private fun launchApp(context: android.content.Context, app: LauncherApp) {
 private fun HomeScreen(
     apps: List<LauncherApp>,
     dockApps: List<LauncherApp>,
-    time: LocalTime,
     columns: Int,
     showLabels: Boolean,
     isLoading: Boolean,
@@ -400,6 +390,13 @@ private fun HomeScreen(
     onManageApp: (LauncherApp) -> Unit,
     onAddPage: () -> Unit
 ) {
+    var time by remember { mutableStateOf(LocalTime.now()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            time = LocalTime.now()
+            delay(30_000)
+        }
+    }
     val today = LocalDate.now()
     val weekday = today.dayOfWeek.getDisplayName(DateTextStyle.FULL, Locale("ru"))
         .replaceFirstChar { it.titlecase(Locale("ru")) }
@@ -453,7 +450,7 @@ private fun HomeScreen(
                 .clip(RoundedCornerShape(30.dp))
                 .background(
                     Brush.linearGradient(
-                        listOf(Color(0x663B6190), Color(0x332D4668), Color(0x554E6C94))
+                        listOf(Color(0xFF191923), Color(0xFF12131A), Color(0xFF1B1A25))
                     )
                 )
                 .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(30.dp))
@@ -502,7 +499,7 @@ private fun HomeScreen(
             )
             Text(
                 "Все",
-                color = Color(0xFFB8D7FF),
+                color = Color(0xFFC5B8FF),
                 fontSize = 13.sp,
                 modifier = Modifier
                     .clip(RoundedCornerShape(12.dp))
@@ -858,7 +855,7 @@ private fun SettingSwitchRow(
             checked = checked,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = Color(0xFF16263D),
+                checkedThumbColor = Color(0xFF17151F),
                 checkedTrackColor = Color(0xFFB8D7FF),
                 uncheckedThumbColor = Color.White,
                 uncheckedTrackColor = Color.White.copy(alpha = 0.22f)
@@ -945,7 +942,7 @@ private fun AppTile(
             contentDescription = app.label,
             modifier = Modifier
                 .size(iconSize)
-                .shadow(7.dp, RoundedCornerShape(16.dp), clip = false),
+                .shadow(1.dp, RoundedCornerShape(16.dp), clip = false),
         )
         if (showLabel) {
             Text(
